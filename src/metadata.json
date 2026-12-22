@@ -1,13 +1,16 @@
 {
   "KPackageStructure": "KWin/Effect",
   "KPlugin": {
-    "Id": "okna4",
-    "Name": "Okna pod gestem",
-    "Description": "Gest 3 lub 4 palcami w górę płynnie rozkłada okna (bez pulpitów), w dół je składa.",
+    "Id": "okna-gest",
+    "Name": "Window Gesture",
+    "Description": "Swipe up with 3 or 4 fingers to spread all windows, swipe down to bring them back.",
     "Category": "Window Management",
     "EnabledByDefault": false,
-    "License": "GPL",
-    "Version": "1.0"
+    "License": "GPL-2.0-or-later",
+    "Version": "1.0",
+    "Name[pl]": "Okna pod gestem",
+    "Description[pl]": "Gest 3 lub 4 palcami w górę płynnie rozkłada okna, w dół je składa.",
+    "Website": "https://github.com/siw0o0/okna-gest"
   },
   "X-Plasma-API": "declarativescript"
 }

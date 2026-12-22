@@ -8,7 +8,8 @@ StartLimitBurst=3
 Type=oneshot
 # Chwila oddechu dla pulpitu po zalogowaniu.
 ExecStartPre=/usr/bin/sleep 15
-ExecStart=%h/Documents/claude/okna-gest/auto.sh
+# @KATALOG@ podmienia install.sh
+ExecStart="@KATALOG@/auto.sh"
 Nice=15
 IOSchedulingClass=idle
 CPUWeight=20

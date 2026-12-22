@@ -4,7 +4,9 @@
 # numerze wersji (KWIN_SRC=ścieżka pomija pobieranie), bo pakiet kwin-dev nie zawiera wszystkich.
 set -euo pipefail
 ID="$1"; OUT="$2"; HERE="$(cd "$(dirname "$0")" && pwd)"
-LIB="$(readlink -f /usr/lib/x86_64-linux-gnu/libkwin.so.6)"
+[ "$(uname -m)" = x86_64 ] || { echo "Silnik natywny działa tylko na x86-64 (jest $(uname -m))." >&2; exit 1; }
+LIBDIR=/usr/lib/x86_64-linux-gnu
+LIB="$(readlink -f "$LIBDIR/libkwin.so.6")"
 VER="$(dpkg-query -W -f='${Version}' libkwin6 | sed -E 's/^[0-9]+://; s/-.*//')"
 BID="$(readelf -n "$LIB" | awk '/Build ID/{print $3}')"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/okna-gest"; SRC="${KWIN_SRC:-$CACHE/kwin-$VER}"

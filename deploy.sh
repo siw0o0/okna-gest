@@ -21,7 +21,7 @@ if ! { "$HERE/native/build.sh" "$ID" "$STAGE/contents/ui/native" && "$HERE/nativ
   echo "UWAGA: silnik nie działa z tą wersją KWin, wdrażam samą wersję QML." >&2
 fi
 
-for old in "$EFFECTS"/okna*; do
+for old in "$EFFECTS"/okna-gest-*; do
   [ -d "$old" ] || continue; o=$(basename "$old")
   qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect "$o" >/dev/null || true
   kwriteconfig6 --file kwinrc --group Plugins --key "${o}Enabled" --delete

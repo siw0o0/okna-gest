@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 import QtQuick
 import org.kde.kirigami as Kirigami
 import org.kde.kwin as KWinComponents
@@ -217,7 +218,7 @@ KWinComponents.SceneEffect {
 
     KWinComponents.ShortcutHandler {
         name: "OknaGest"
-        text: "Pokaż okna (efekt Okna pod gestem)"
+        text: Qt.locale().name.startsWith("pl") ? "Pokaż okna (gest okien)" : "Show windows (Window Gesture)"
         sequence: ""
         onActivated: effect.toggle()
     }
