@@ -9,6 +9,7 @@
 #include <QDebug>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QtQml/qqml.h>
 #include <algorithm>
 #include <cmath>
@@ -138,6 +139,7 @@ class SwipeSpy : public InputEventSpy
 public:
     explicit SwipeSpy(Motor *m) : m(m) {}
     static double ms(std::chrono::microseconds t) { return t.count() / 1000.0; }
+    void holdGestureBegin(PointerHoldGestureBeginEvent *e) override { m->fingersResting(e->fingerCount); }
     void swipeGestureBegin(PointerSwipeGestureBeginEvent *e) override { m->swipeBegin(e->fingerCount); }
     void swipeGestureUpdate(PointerSwipeGestureUpdateEvent *e) override { m->swipeUpdate(e->delta.x(), e->delta.y(), ms(e->time)); }
     void swipeGestureEnd(PointerSwipeGestureEndEvent *e) override { m->swipeEnd(ms(e->time), false); }
@@ -153,8 +155,10 @@ Motor::Motor(QObject *parent)
     m_warmTimer.setSingleShot(true);
     connect(&m_warmTimer, &QTimer::timeout, this, [this] {
         warmUp();
-        beginPriming();
+        beginPriming(3);
     });
+    m_trimTimer.setSingleShot(true);
+    connect(&m_trimTimer, &QTimer::timeout, this, &Motor::trim);
     m_primeTimer.setSingleShot(true);
     connect(&m_primeTimer, &QTimer::timeout, this, &Motor::renderPriming);
 }
@@ -226,17 +230,17 @@ void Motor::warmUp()
 
 // Rozgrzewka: kilka klatek wyrenderowanych do niewidocznego bufora, żeby shadery, ikony i czcionki
 // były gotowe już przy pierwszym geście po zalogowaniu.
-void Motor::beginPriming()
+void Motor::beginPriming(int frames)
 {
     if (!m_warm || m_awake || m_priming) {
         return;
     }
     m_priming = true;
-    m_primeFrames = 0;
+    m_primeFrames = frames;
     Q_EMIT prime(true);
     setX(0.5);
     effects->addRepaintFull(); // zwykła klatka pulpitu wypełnia przy okazji miniatury
-    m_primeTimer.start(100);
+    m_primeTimer.start(frames > 1 ? 100 : 0);
 }
 
 void Motor::renderPriming()
@@ -250,7 +254,7 @@ void Motor::renderPriming()
             view->update(nullptr);
         }
     }
-    if (++m_primeFrames < 3) {
+    if (--m_primeFrames > 0) {
         effects->addRepaintFull();
         m_primeTimer.start(40);
     } else {
@@ -267,11 +271,64 @@ void Motor::endPriming()
     m_primeTimer.stop();
     setX(0);
     Q_EMIT prime(false);
+    m_trimTimer.start(m_trimDelay);
+}
+
+// Bufor obrazu wielkości ekranu jest potrzebny tylko podczas gestu. KWin alokuje go od nowa, gdy
+// zmieni się rozmiar w pikselach, więc w spoczynku zmniejszamy go przez współczynnik skali –
+// układ sceny się od tego nie zmienia.
+void Motor::trim()
+{
+    if (!m_effect || !m_warm || m_awake || m_priming) {
+        return;
+    }
+    m_trimmed = true;
+    const auto screens = effects->screens();
+    for (LogicalOutput *screen : screens) {
+        if (auto view = m_effect->viewForScreen(screen)) {
+            view->setDevicePixelRatio(m_trimStage % 2 ? 0.02 : 0.01);
+            view->update(nullptr);
+        }
+    }
+    // Sterownik (Mesa) odkłada zwolnione bufory na później i oddaje je systemowi dopiero przy
+    // kolejnej operacji po ponad sekundzie. Dwie malutkie klatki w odstępach to wymuszają.
+    if (++m_trimStage < 3) {
+        m_trimTimer.start(2200);
+    }
+}
+
+// Touchpad zgłasza spoczywające palce, zanim ruszą: to moment, żeby przygotować bufory z wyprzedzeniem.
+void Motor::fingersResting(int fingers)
+{
+    if ((fingers == 3 || fingers == 4) && m_trimmed && !m_awake && !effects->isScreenLocked()) {
+        untrim();
+        beginPriming(1);
+    }
+}
+
+void Motor::untrim()
+{
+    m_trimTimer.stop();
+    m_trimStage = 0;
+    if (!m_trimmed || !m_effect) {
+        return;
+    }
+    m_trimmed = false;
+    const auto screens = effects->screens();
+    for (LogicalOutput *screen : screens) {
+        if (auto view = m_effect->viewForScreen(screen)) {
+            const QScreen *qscreen = view->window()->screen();
+            view->setDevicePixelRatio(qscreen ? qscreen->devicePixelRatio() : 1.0);
+        }
+    }
 }
 
 void Motor::coolDown()
 {
     endPriming();
+    m_trimTimer.stop();
+    m_trimStage = 0;
+    m_trimmed = false; // widoki i tak powstaną od nowa
     if (!m_effect || !m_warm) {
         return;
     }
@@ -309,6 +366,7 @@ bool Motor::wake()
     }
     effects->startMouseInterception(m_effect, Qt::ArrowCursor);
     effects->setActiveFullScreenEffect(m_effect);
+    untrim();
     m_awake = true;
     m_lastStep = 0;
     Q_EMIT awakeChanged();
@@ -329,6 +387,7 @@ void Motor::sleep()
         return; // gest zdążył zacząć się od nowa
     }
     m_awake = false;
+    m_trimTimer.start(m_trimDelay);
     Q_EMIT awakeChanged();
     if (m_effect) {
         effects->ungrabKeyboard();
@@ -566,7 +625,11 @@ namespace OKNA_NS {
 void Motor::testSwipe(int phase, double dy)
 {
     const auto t = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch());
-    if (phase == 0) {
+    if (phase == 3) {
+        input()->pointer()->processHoldGestureBegin(3, t);
+    } else if (phase == 4) {
+        input()->pointer()->processHoldGestureCancelled(t);
+    } else if (phase == 0) {
         input()->pointer()->processSwipeGestureBegin(3, t);
     } else if (phase == 1) {
         input()->pointer()->processSwipeGestureUpdate(QPointF(0, dy), t);

@@ -33,6 +33,8 @@ class Motor : public QObject
     Q_PROPERTY(double travel MEMBER m_travel)
     // Czas reakcji sprężyny w sekundach (mniej = szybciej).
     Q_PROPERTY(double response MEMBER m_response)
+    // Po ilu ms bez gestu oddać bufory obrazu (kontekst i shadery zostają).
+    Q_PROPERTY(int trimDelay MEMBER m_trimDelay)
 
 public:
     explicit Motor(QObject *parent = nullptr);
@@ -50,6 +52,8 @@ public:
     Q_INVOKABLE void swipeBegin(int fingers);
     Q_INVOKABLE void swipeUpdate(double dx, double dy, double timeMs);
     Q_INVOKABLE void swipeEnd(double timeMs, bool cancelled);
+
+    void fingersResting(int fingers);
 
     // Wołane z podmienionych metod efektu.
     void step(double presentMs);
@@ -71,10 +75,12 @@ private:
     struct Sample { double t; double p; };
 
     void warmUp();
-    void beginPriming();
+    void beginPriming(int frames);
     void renderPriming();
     void endPriming();
     void coolDown();
+    void trim();
+    void untrim();
     bool wake();
     void sleep();
     void reset();
@@ -91,6 +97,10 @@ private:
     bool m_priming = false;
     int m_primeFrames = 0;
     QTimer m_primeTimer;
+    QTimer m_trimTimer;
+    bool m_trimmed = false;
+    int m_trimStage = 0;
+    int m_trimDelay = 20000;
     bool m_awake = false;
     bool m_open = false;
     bool m_tracking = false;
