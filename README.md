@@ -1,7 +1,15 @@
 # Okna — gest
 
-Własny efekt KWin (QML) pokazujący okna po geście, używany zamiast wbudowanego Przeglądu.
+Własny efekt KWin pokazujący okna po geście 3 lub 4 palcami, używany zamiast wbudowanego Przeglądu.
 
-Wdrożenie: `./deploy.sh <id> [--release]`, np. `./deploy.sh oknagest-dev3`. KWin buforuje QML efektu,
-więc każde wdrożenie zmian musi dostać nowe Id (inaczej zostaje stara wersja do restartu sesji).
-Potem włącz efekt w Ustawieniach systemu → Efekty pulpitu i przypisz gest.
+- `src/` – efekt w QML. Działa samodzielnie.
+- `native/` – silnik gestu w C++: trzyma widoki gotowe między gestami i liczy ruch na każdą klatkę
+  (1:1 z palcami, pęd po puszczeniu, sprężyna).
+
+Wdrożenie: `./deploy.sh <id> [--release]`, np. `./deploy.sh okna-gest-10 --release`. KWin buforuje QML
+i biblioteki, więc każde wdrożenie musi dostać nowe Id.
+
+**Po aktualizacji KWin** silnik przestaje pasować (sprawdza build-id biblioteki) i efekt sam wraca do
+wersji QML. Wystarczy wdrożyć ponownie z nowym Id; skrypt pobierze źródła KWin w nowej wersji.
+
+Tempo gestu: `travel` (droga palców) i `response` (szybkość sprężyny) w `src/contents/ui/Native.qml`.

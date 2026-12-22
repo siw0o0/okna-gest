@@ -21,12 +21,47 @@ KWinComponents.SceneEffect {
     // KWin przy każdym pokazaniu efektu buduje delegata od zera, a przy schowaniu go niszczy.
     // Dlatego delegat jest pustą ramką, a właściwe sceny (po jednej na ekran) żyją stale i są
     // tylko do niej podpinane. Odpięta scena nic nie rysuje: miniatury bez okna nie mają źródła.
+    // Silnik natywny (native/). null = moduł nie pasuje do tej wersji KWin i działa sama wersja QML.
+    property QtObject motor: null
+
+    Component.onCompleted: {
+        const component = Qt.createComponent("Native.qml");
+        const candidate = component.status === Component.Ready ? component.createObject(effect) : null;
+        if (candidate && candidate.attach(effect)) {
+            motor = candidate;
+        } else {
+            console.warn("okna-gest: bez silnika natywnego, wersja QML.", component.errorString());
+            candidate?.destroy();
+        }
+    }
+
+    Connections {
+        target: effect.motor
+        function onFactorChanged() { effect.partialActivationFactor = effect.motor.factor; }
+        function onOpenChanged() { effect.activated = effect.motor.open; }
+        function onAwakeChanged() {
+            if (effect.motor.awake) effect.frames.forEach(frame => effect.attachScene(frame));
+            else effect.parkScenes();
+        }
+        function onPrime(on) {
+            if (on) effect.frames.forEach(frame => effect.attachScene(frame));
+            else effect.parkScenes();
+        }
+    }
+
+    // Puste ramki istniejących widoków. Z silnikiem natywnym żyją między gestami.
+    property var frames: []
+
     delegate: Component {
         FocusScope {
             id: frame
             focus: true
             readonly property QtObject output: KWinComponents.SceneView.screen
-            Component.onCompleted: effect.attachScene(frame)
+            Component.onCompleted: {
+                effect.frames.push(frame);
+                if (!effect.motor || effect.motor.awake) effect.attachScene(frame);
+            }
+            Component.onDestruction: effect.frames = effect.frames.filter(f => f !== frame)
         }
     }
 
@@ -52,16 +87,23 @@ KWinComponents.SceneEffect {
 
     // Sceny celowo nie odpinamy ręcznie: visible = false działa dopiero w następnym obiegu pętli,
     // więc mignęłaby pusta klatka. Qt odpina ją samo, gdy KWin niszczy ramkę.
-    onVisibleChanged: {
-        if (visible) return;
-        for (let i = 0; i < scenes.count; ++i)
-            scenes.objectAt(i)?.park();
+    onVisibleChanged: if (!visible) parkScenes()
+
+    function parkScenes() {
+        for (let i = 0; i < scenes.count; ++i) {
+            const scene = scenes.objectAt(i);
+            if (!scene) continue;
+            scene.park();
+            // Silnik już wyłączył rysowanie, a odpięte miniatury nie obciążają karty w tle.
+            if (motor) scene.parent = null;
+        }
     }
 
     // Zmiana zestawu ekranów tworzy sceny od nowa – otwarty widok zostałby wtedy pusty.
     Connections {
         target: KWinComponents.Workspace
         function onScreensChanged() {
+            if (effect.motor) return; // silnik sam przebudowuje widoki
             factorAnimation.stop();
             effect.gestureInProgress = false;
             effect.activated = false;
@@ -92,6 +134,7 @@ KWinComponents.SceneEffect {
     }
 
     function activate() {
+        if (motor) { motor.setOpen(true); return; }
         gestureInProgress = false;
         visible = true;
         activated = true;
@@ -99,6 +142,7 @@ KWinComponents.SceneEffect {
     }
 
     function deactivate() {
+        if (motor) { motor.setOpen(false); return; }
         gestureInProgress = false;
         activated = false;
         animateTo(0);
@@ -123,6 +167,7 @@ KWinComponents.SceneEffect {
     }
 
     // Para gestów (w górę otwiera, w dół zamyka) dla zadanej liczby palców.
+    // Z silnikiem natywnym tylko rezerwuje gest w KWin; ruch palców silnik czyta sam.
     component GesturePair: Item {
         id: pair
         required property int fingers
@@ -132,16 +177,16 @@ KWinComponents.SceneEffect {
             fingerCount: pair.fingers
             deviceType: KWinComponents.SwipeGestureHandler.Device.Touchpad
             onProgressChanged: {
-                if (!effect.activated && progress > 0)
+                if (!effect.motor && !effect.activated && progress > 0)
                     effect.follow(effect.ease(progress));
             }
             onActivated: {
-                if (!effect.activated) effect.activate();
+                if (!effect.motor && !effect.activated) effect.activate();
             }
             // KWin uznaje gest za „anulowany”, gdy palce nie dojechały do końca progu.
             // Od 20% wysunięcia i tak dokańczamy otwieranie.
             onCancelled: {
-                if (effect.activated) return;
+                if (effect.motor || effect.activated) return;
                 if (effect.partialActivationFactor >= effect.releaseThreshold) effect.activate();
                 else effect.deactivate();
             }
@@ -152,15 +197,15 @@ KWinComponents.SceneEffect {
             fingerCount: pair.fingers
             deviceType: KWinComponents.SwipeGestureHandler.Device.Touchpad
             onProgressChanged: {
-                if (effect.activated && progress > 0)
+                if (!effect.motor && effect.activated && progress > 0)
                     effect.follow(1 - effect.ease(progress));
             }
             onActivated: {
-                if (effect.activated) effect.deactivate();
+                if (!effect.motor && effect.activated) effect.deactivate();
             }
             // Analogicznie przy zamykaniu: od 20% schowania dokańczamy zamykanie.
             onCancelled: {
-                if (!effect.activated) return;
+                if (effect.motor || !effect.activated) return;
                 if (effect.partialActivationFactor <= 1 - effect.releaseThreshold) effect.deactivate();
                 else effect.activate();
             }
@@ -180,6 +225,7 @@ KWinComponents.SceneEffect {
     //DEBUG-START
     // Tylko do testów: zamraża efekt na zadanym etapie gestu.
     function debugHold(value) {
+        if (motor) { motor.hold(motor.awake ? 0 : value); return; }
         if (visible) { gestureInProgress = false; activated = false; visible = false; }
         else follow(value);
     }

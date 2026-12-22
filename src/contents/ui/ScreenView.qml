@@ -91,7 +91,7 @@ FocusScope {
         organized: effect.activated
         // Zero poza stanem rozłożonym: układ zmieniony, gdy scena była schowana,
         // ma być gotowy od razu, a nie dojeżdżać w trakcie gestu.
-        animationDuration: effect.activated && !effect.animating ? effect.animationDuration : 0
+        animationDuration: effect.activated && Number.isInteger(effect.partialActivationFactor) ? effect.animationDuration : 0
         model: KWinComponents.WindowFilterModel {
             activity: KWinComponents.Workspace.currentActivity
             desktop: KWinComponents.Workspace.currentDesktop
