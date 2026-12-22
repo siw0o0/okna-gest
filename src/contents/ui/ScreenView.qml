@@ -9,7 +9,30 @@ FocusScope {
     id: targetScreen
     focus: true
 
-    readonly property QtObject output: KWinComponents.SceneView.screen
+    required property QtObject output
+    width: output.geometry.width
+    height: output.geometry.height
+
+    // Rozmycie dołącza od drugiej klatki: przygotowanie jego shaderów (~5 ms) opóźniałoby pierwszą.
+    property bool firstFrameShown: false
+    Connections {
+        target: targetScreen.Window.window
+        enabled: !targetScreen.firstFrameShown
+        function onAfterFrameEnd() { targetScreen.firstFrameShown = true; }
+    }
+
+    // Wołane tuż przed podpięciem sceny do widoku.
+    function prepare() {
+        firstFrameShown = false;
+        heap.resetSelected();
+    }
+
+    // Wołane po schowaniu. Wartość inna niż -1, bo zamykane okno dostaje index = -1, uznałoby się
+    // za zaznaczone i WindowHeapDelegate sypałby błędem o braku okna.
+    function park() {
+        heap.selectedIndex = -2;
+    }
+    Component.onCompleted: park()
     readonly property real factor: effect.partialActivationFactor
 
     Keys.onEscapePressed: effect.deactivate()
@@ -25,14 +48,29 @@ FocusScope {
         outputName: targetScreen.output.name
     }
 
-    // Rozmyta kopia liczona raz (stały promień), gest zmienia tylko jej przezroczystość.
+    // Rozmyta kopia tapety, liczona na obrazie pomniejszonym 4x (16x mniej pikseli dla GPU,
+    // a po rozmyciu różnicy nie widać). Gest zmienia tylko jej przezroczystość.
+    ShaderEffectSource {
+        id: smallBackground
+        width: Math.ceil(targetScreen.width / 4)
+        height: Math.ceil(targetScreen.height / 4)
+        sourceItem: background
+        textureSize: Qt.size(width, height)
+        visible: false
+    }
     FastBlur {
-        anchors.fill: background
-        source: background
-        radius: 64
+        width: smallBackground.width
+        height: smallBackground.height
+        source: smallBackground
+        radius: 32
         cached: true
+        transformOrigin: Item.TopLeft
+        transform: Scale {
+            xScale: targetScreen.width / smallBackground.width
+            yScale: targetScreen.height / smallBackground.height
+        }
         opacity: targetScreen.factor
-        visible: opacity > 0
+        visible: opacity > 0 && targetScreen.firstFrameShown
     }
 
     Rectangle {
@@ -51,7 +89,9 @@ FocusScope {
         focus: true
         padding: Kirigami.Units.largeSpacing
         organized: effect.activated
-        animationDuration: effect.animationDuration
+        // Zero poza stanem rozłożonym: układ zmieniony, gdy scena była schowana,
+        // ma być gotowy od razu, a nie dojeżdżać w trakcie gestu.
+        animationDuration: effect.activated && !effect.animating ? effect.animationDuration : 0
         model: KWinComponents.WindowFilterModel {
             activity: KWinComponents.Workspace.currentActivity
             desktop: KWinComponents.Workspace.currentDesktop

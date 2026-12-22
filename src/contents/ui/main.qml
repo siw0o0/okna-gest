@@ -18,7 +18,57 @@ KWinComponents.SceneEffect {
     // animacje są wyłączone (AnimationDurationFactor=0), co dawało przeskok.
     readonly property int animationDuration: 350
 
-    delegate: Component { ScreenView {} }
+    // KWin przy każdym pokazaniu efektu buduje delegata od zera, a przy schowaniu go niszczy.
+    // Dlatego delegat jest pustą ramką, a właściwe sceny (po jednej na ekran) żyją stale i są
+    // tylko do niej podpinane. Odpięta scena nic nie rysuje: miniatury bez okna nie mają źródła.
+    delegate: Component {
+        FocusScope {
+            id: frame
+            focus: true
+            readonly property QtObject output: KWinComponents.SceneView.screen
+            Component.onCompleted: effect.attachScene(frame)
+        }
+    }
+
+    Instantiator {
+        id: scenes
+        model: KWinComponents.Workspace.screens
+        delegate: ScreenView {
+            required property var modelData
+            output: modelData
+        }
+    }
+
+    function attachScene(frame) {
+        for (let i = 0; i < scenes.count; ++i) {
+            const scene = scenes.objectAt(i);
+            if (scene && scene.output === frame.output) {
+                scene.prepare();
+                scene.parent = frame;
+                return;
+            }
+        }
+    }
+
+    // Sceny celowo nie odpinamy ręcznie: visible = false działa dopiero w następnym obiegu pętli,
+    // więc mignęłaby pusta klatka. Qt odpina ją samo, gdy KWin niszczy ramkę.
+    onVisibleChanged: {
+        if (visible) return;
+        for (let i = 0; i < scenes.count; ++i)
+            scenes.objectAt(i)?.park();
+    }
+
+    // Zmiana zestawu ekranów tworzy sceny od nowa – otwarty widok zostałby wtedy pusty.
+    Connections {
+        target: KWinComponents.Workspace
+        function onScreensChanged() {
+            factorAnimation.stop();
+            effect.gestureInProgress = false;
+            effect.activated = false;
+            effect.partialActivationFactor = 0;
+            effect.visible = false;
+        }
+    }
 
     NumberAnimation {
         id: factorAnimation
@@ -58,8 +108,7 @@ KWinComponents.SceneEffect {
         if (activated) deactivate(); else activate();
     }
 
-    // Krzywa gestu: na starcie ruch ~3x szybszy niż palce (nadrabia ~70 ms, które KWin
-    // potrzebuje na zbudowanie sceny), potem łagodnie dochodzi do końca.
+    // Krzywa gestu: na starcie ruch ~3x szybszy niż palce, potem łagodnie dochodzi do końca.
     function ease(p) {
         const x = Math.max(0, Math.min(1, p));
         return 1 - (1 - x) * (1 - x) * (1 - x);
