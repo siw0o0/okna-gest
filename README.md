@@ -10,6 +10,10 @@ Wdrożenie: `./deploy.sh <id> [--release]`, np. `./deploy.sh okna-gest-10 --rele
 i biblioteki, więc każde wdrożenie musi dostać nowe Id.
 
 **Po aktualizacji KWin** silnik przestaje pasować (sprawdza build-id biblioteki) i efekt sam wraca do
-wersji QML. Wystarczy wdrożyć ponownie z nowym Id; skrypt pobierze źródła KWin w nowej wersji.
+wersji QML. Przy najbliższym logowaniu `auto.sh` (usługa `okna-gest-auto`) buduje nowy silnik, sprawdza
+go w osobnym KWin bez ekranu (`native/smoke.sh`) i wdraża. Gdy się nie uda, nic nie zmienia i powiadamia.
+
+    systemctl --user enable "$PWD/systemd/okna-gest-auto.service"   # włączenie
+    journalctl --user -u okna-gest-auto                             # przebieg
 
 Tempo gestu: `travel` (droga palców) i `response` (szybkość sprężyny) w `src/contents/ui/Native.qml`.

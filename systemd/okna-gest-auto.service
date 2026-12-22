@@ -1,0 +1,21 @@
+[Unit]
+Description=Przebudowa silnika gestu okien po aktualizacji KWin
+After=graphical-session.target
+StartLimitIntervalSec=1h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+# Chwila oddechu dla pulpitu po zalogowaniu.
+ExecStartPre=/usr/bin/sleep 15
+ExecStart=%h/Documents/claude/okna-gest/auto.sh
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=20
+TimeoutStartSec=10min
+# Np. sieć jeszcze nie wstała, a trzeba pobrać źródła KWin.
+Restart=on-failure
+RestartSec=2min
+
+[Install]
+WantedBy=graphical-session.target
